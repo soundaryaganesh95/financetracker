@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Personal Finance Tracker</title>
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; padding: 20px; background: #a6f594; }
+  h1 { text-align: center; }
+  form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+  input, select, button { padding: 5px; font-size: 16px; }
+  #transactionList { display: flex; flex-direction: column; gap: 10px; }
+  .transaction-card { border: 1px solid #4015be; padding: 10px; border-radius: 5px; background: #fff; display: flex; justify-content: space-between; align-items: center; }
+  .income { background: #b4cd14; }
+  .expense { background: #ffd4d4; }
+  button { cursor: pointer; margin-left: 5px; }
+  canvas { margin-top: 20px; }
+</style>
+</head>
+<body>
+
+<h1>Personal Finance Tracker</h1>
+
+<form id="transactionForm">
+  <input type="number" id="amount" placeholder="Amount" step="0.01" required>
+  <input type="text" id="category" placeholder="Category" required>
+  <select id="type">
+    <option value="income">Income</option>
+    <option value="expense">Expense</option>
+  </select>
+  <input type="date" id="date" required>
+  <button type="submit">Add Transaction</button>
+</form>
+
+<div id="transactionList"></div>
+
+<h3>Total Balance: $<span id="balance">0</span></h3>
+
+<canvas id="financeChart" width="400" height="200"></canvas>
+
+<script>
+  // Transaction & FinanceManager classes
+  class Transaction {
+    constructor(id, amount, category, type, date){
+      this.id = id;
+      this.amount = amount;
+      this.category = category;
+      this.type = type; // income or expense
+      this.date = date;
+    }
+  }
+
+  class FinanceManager {
+    constructor(){
+      this.transactions = JSON.parse(localStorage.getItem('transactions')) || [];
+    }
+
+    save(){ localStorage.setItem('transactions', JSON.stringify(this.transactions)); }
+
+    addTransaction(amount, category, type, date){
+      if(!category || amount <= 0) throw new Error("Invalid amount or category!");
+      const t = new Transaction(Date.now(), amount, category, type, date);
+      this.transactions.push(t);
+      this.save();
+      return t;
+    }
+
+    deleteTransaction(id){
+      this.transactions = this.transactions.filter(t => t.id !== id);
+      this.save();
+    }
+
+    getBalance(){
+      return this.transactions.reduce((acc, {amount, type}) => type==='income' ? acc + Number(amount) : acc - Number(amount), 0);
+    }
+
+    getCategoryTotals(){
+      const totals = {};
+      this.transactions.forEach(({amount, category, type})=>{
+        const key = `${category} (${type})`;
+        totals[key] = (totals[key] || 0) + Number(amount);
+      });
+      return totals;
+    }
+  }
+
+  const manager = new FinanceManager();
+
+  // DOM elements
+  const form = document.getElementById('transactionForm');
+  const list = document.getElementById('transactionList');
+  const balanceEl = document.getElementById('balance');
+  const amountInput = document.getElementById('amount');
+  const categoryInput = document.getElementById('category');
+  const typeInput = document.getElementById('type');
+  const dateInput = document.getElementById('date');
+  const ctx = document.getElementById('financeChart').getContext('2d');
+  let chart;
+
+  // Render transactions
+  function renderTransactions(){
+    list.innerHTML = '';
+    manager.transactions.forEach(t => {
+      const card = document.createElement('div');
+      card.className = 'transaction-card ' + t.type;
+      card.innerHTML = `
+        <span>${t.date} - ${t.category}: $${t.amount} (${t.type})</span>
+        <div>
+          <button class="delete-btn" data-id="${t.id}">Delete</button>
+        </div>
+      `;
+      list.appendChild(card);
+    });
+    balanceEl.textContent = manager.getBalance().toFixed(2);
+    renderChart();
+  }
+
+  // Render chart
+  function renderChart(){
+    const totals = manager.getCategoryTotals();
+    const labels = Object.keys(totals);
+    const data = Object.values(totals);
+    if(chart) chart.destroy();
+    chart = new Chart(ctx, {
+      type: 'bar',
+      data: { labels, datasets: [{ label: 'Amount', data, backgroundColor: labels.map(l => l.includes('income') ? '#4caf50' : '#f44336') }] },
+      options: { responsive: true }
+    });
+  }
+
+  // Form submit
+  form.addEventListener('submit', e=>{
+    e.preventDefault();
+    try{
+      manager.addTransaction(Number(amountInput.value), categoryInput.value, typeInput.value, dateInput.value);
+      renderTransactions();
+      form.reset();
+    }catch(err){
+      alert(err.message);
+    }
+  });
+
+  // Event delegation for delete
+  list.addEventListener('click', e=>{
+    if(e.target.classList.contains('delete-btn')){
+      const id = Number(e.target.dataset.id);
+      manager.deleteTransaction(id);
+      renderTransactions();
+    }
+  });
+
+  // Async fetch: sample currency conversion (USD to EUR)
+  async function fetchConversion(){
+    try{
+      const res = await fetch('https://api.exchangerate.host/latest?base=USD&symbols=EUR');
+      const data = await res.json();
+      console.log(`1 USD = ${data.rates.EUR.toFixed(2)} EUR`);
+    }catch(err){
+      console.error('Failed to fetch conversion rate', err);
+    }
+  }
+
+  renderTransactions();
+  fetchConversion();
+</script>
+
+</body>
+</html>
